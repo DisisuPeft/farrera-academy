@@ -368,7 +368,46 @@ Implicaciones para el frontend:
 
 ---
 
-## 10. Resumen rápido de endpoints nuevos (esta iniciativa)
+## 10. Texto enriquecido en `texto`/`titulo` (negritas, listas, links)
+
+`ContenidoBloque.texto` y `ContenidoBloqueItem.texto`/`titulo` aceptan HTML enriquecido — **no
+Markdown, no JSON estructurado**. El backend **sanitiza al guardar** con la misma allowlist que el
+frontend, lo que no está en esta lista se elimina en el `POST`/`PATCH`, no se rechaza con error:
+
+| Tag | Atributos permitidos |
+|---|---|
+| `<b>`, `<strong>`, `<i>`, `<em>`, `<u>`, `<br>` | ninguno |
+| `<ul>`, `<li>` | ninguno |
+| `<a>` | `href` (solo `http:`, `https:`, `mailto:` — `javascript:` se elimina), `rel`, `target` |
+
+Cualquier otro tag (`<p>`, `<span>`, `<mark>`, `<img>`, `<script>`, `<style>`, `<div>`, …) y
+cualquier atributo fuera de los listados (`class`, `id`, `style`, `onerror`, `onclick`, …) se
+eliminan al guardar — el backend nunca los conserva ni los devuelve. Backend y frontend sanitizan
+con la misma lista (defensa en profundidad): si el editor ya restringe a esto, el backend no
+debería cambiar nada de lo que mandes.
+
+**`titulo` de `ContenidoBloqueItem` ahora es `max_length=500`** (antes 255) — para dar margen a un
+`<a href="...">` envolviendo el título sin arriesgar el límite por el peso de las etiquetas. El
+texto *visible* sigue pensado para ser corto; el margen es para el marcado, no para contenido más largo.
+
+**Implicación para el editor:** si el editor permite más de esta lista (una imagen, un color, un
+`<span>`), el usuario lo verá en pantalla pero **desaparecerá al recargar** — se limpia en el
+`POST`/`PATCH` y el siguiente `GET` ya no lo trae. No hay error ni aviso de "esto no se guardó": el
+editor debe limitarse de entrada a esta allowlist exacta para evitar esa sorpresa.
+
+Esto no cambia nada del resto del contrato: `texto`/`titulo` siguen siendo strings en el JSON, mismo
+campo, mismo lugar — la única diferencia es que ahora pueden contener este HTML en vez de texto
+plano. Renderízalo con algo equivalente a `dangerouslySetInnerHTML` (ya viene sanitizado desde el
+backend).
+
+> **Nota:** la petición original para esta feature pedía también resaltado y tipos/tamaños de
+> letra (`<mark>`, `<span style="...">`). La implementación actual (frontend + backend) solo cubre
+> negritas/cursiva/subrayado/listas/links — si resaltado y tipos de letra siguen siendo necesarios,
+> es una fase 2 a definir con el frontend, no algo ya cubierto por este contrato v2.
+
+---
+
+## 11. Resumen rápido de endpoints nuevos (esta iniciativa)
 
 ```
 GET    /api/catalogos/tipos-bloque/?pagination=false   -- catálogo extensible (categoria/config/capacidades)
@@ -400,6 +439,10 @@ PATCH  /api/capacitacion/bloques/reordenar/
 
 ## Changelog de este contrato
 
+- v2 (2026-12-05): `texto`/`titulo` de `ContenidoBloque`/`ContenidoBloqueItem` aceptan HTML
+  enriquecido — ver §10. Allowlist pactada con el frontend: `b, strong, i, em, u, a, ul, li, br`
+  (`href`/`rel`/`target` en `<a>`, protocolos `http`/`https`/`mailto`), sanitizado por el backend al
+  guardar. `ContenidoBloqueItem.titulo` subió de `max_length=255` a `500`.
 - v1 (2026-11-07): catálogo extensible, `ContenidoBloqueItem`/`Archivo`/`Opcion`/`Respuesta`,
   reorder en lote para bloques/items/archivos/opciones, scoping por empresa en endpoints admin,
   15 tipos de bloque activos.

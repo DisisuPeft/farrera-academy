@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 from common.models import BaseModel, BaseFileEntity
+from common.sanitizar_html import sanitizar_texto_enriquecido
 
 
 class Curso(BaseModel):
@@ -169,6 +170,10 @@ class ContenidoBloque(BaseModel):
     def __str__(self):
         return f'{self.tema} — bloque {self.orden} ({self.tipo})'
 
+    def save(self, *args, **kwargs):
+        self.texto = sanitizar_texto_enriquecido(self.texto)
+        super().save(*args, **kwargs)
+
 
 class ContenidoBloqueItem(BaseModel):
     """
@@ -183,7 +188,9 @@ class ContenidoBloqueItem(BaseModel):
         related_name='bloque_items',
     )
     orden = models.PositiveSmallIntegerField(default=0)
-    titulo = models.CharField(max_length=255, blank=True)
+    # 500, no 255: el texto visible sigue siendo corto, pero un <a href="...">
+    # envolviendo el título consume caracteres en marcado, no en contenido.
+    titulo = models.CharField(max_length=500, blank=True)
     texto = models.TextField(blank=True)
     imagen_url = models.CharField(max_length=500, blank=True)
     imagen_archivo = models.ImageField(
@@ -203,6 +210,11 @@ class ContenidoBloqueItem(BaseModel):
 
     def __str__(self):
         return f'{self.bloque} — item {self.orden}'
+
+    def save(self, *args, **kwargs):
+        self.titulo = sanitizar_texto_enriquecido(self.titulo)
+        self.texto = sanitizar_texto_enriquecido(self.texto)
+        super().save(*args, **kwargs)
 
 
 class ContenidoBloqueArchivo(BaseFileEntity):
