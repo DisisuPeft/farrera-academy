@@ -22,7 +22,10 @@ class UrlsDeArchivosUsanGatewayProtegidoTests(CapacitacionTestBase):
         self.client = APIClient()
         self.client.force_authenticate(self.admin_a)
         imagen = SimpleUploadedFile('foto.png', _PNG_1X1, content_type='image/png')
-        payload = {'tema': self.tema_a.id, 'tipo': self.tipo_texto.id, 'orden': 1, 'imagen_archivo': imagen}
+        payload = {
+            'tema': self.tema_a.id, 'tipo': self.tipo_texto.id, 'orden': 1, 'imagen_archivo': imagen,
+            'imagen_descripcion': 'Foto de prueba',
+        }
         resp = self.client.post('/api/capacitacion/bloques/', payload, format='multipart')
         self.assertEqual(resp.status_code, 201, resp.data)
         self.assertTrue(resp.data['imagen_archivo'].startswith('/api/media/'))

@@ -29,6 +29,8 @@ from .views_colaborador import (
     ContenidoBloqueColaboradorViewSet,
     EvaluacionColaboradorViewSet,
     PreguntaColaboradorViewSet,
+    MisAvisosView,
+    MarcarAvisosLeidosView,
 )
 
 # --- Admin: acceso solo para Administrador, sin filtro de usuario ---
@@ -69,4 +71,6 @@ urlpatterns = [
     path('capacitacion/', include(mis_router.urls)),
     path('capacitacion/ver/', include(ver_router.urls)),
     path('capacitacion/stream/<int:bloque_id>/', VideoStreamView.as_view(), name='video-stream'),
+    path('capacitacion/mis-avisos/', MisAvisosView.as_view(), name='mis-avisos'),
+    path('capacitacion/mis-avisos/marcar-leidos/', MarcarAvisosLeidosView.as_view(), name='mis-avisos-marcar-leidos'),
 ]

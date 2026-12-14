@@ -160,6 +160,17 @@ class CustomTokenVerifyView(TokenVerifyView):
 #             return Response(user_serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
+class PerfilView(APIView):
+    """GET /user/me/perfil/ — datos de la cuenta para "Mi perfil" (R18), solo lectura."""
+    permission_classes = [IsAuthenticated]
+    authentication_classes = [CustomJWTAuthentication]
+
+    def get(self, request, *args, **kwargs):
+        from .serializers import PerfilSerializer
+
+        return Response(PerfilSerializer(request.user).data, status=status.HTTP_200_OK)
+
+
 class ProfileView(APIView):
     permission_classes = [IsAuthenticated]
     authentication_classes = [CustomJWTAuthentication]

@@ -11,6 +11,7 @@ from .curso import (
 )
 from .evaluacion import Evaluacion, Pregunta, OpcionPregunta
 from .progreso import Inscripcion, ProgresoTema, ResultadoEvaluacion
+from .avisos import EstadoAvisos
 
 __all__ = [
     'Curso',
@@ -28,4 +29,5 @@ __all__ = [
     'Inscripcion',
     'ProgresoTema',
     'ResultadoEvaluacion',
+    'EstadoAvisos',
 ]

@@ -52,6 +52,31 @@ class MeSerializer(serializers.ModelSerializer):
 
 
 
+class PerfilSerializer(serializers.ModelSerializer):
+    """Datos de la cuenta que el propio usuario consulta en "Mi perfil"
+    (reporte dic 2026, R18). Solo lectura; sin CURP/RFC."""
+    nombre_completo = serializers.SerializerMethodField()
+    puesto = serializers.CharField(source='puesto.nombre', read_only=True, default=None)
+    departamento = serializers.CharField(source='puesto.departamento.nombre', read_only=True, default=None)
+    dependencia = serializers.CharField(source='dependencia.nombre', read_only=True, default=None)
+    empresa = serializers.CharField(source='dependencia.empresa.razon_social', read_only=True, default=None)
+    roles = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = (
+            'num_colab', 'nombre_completo', 'email', 'telefono',
+            'empresa', 'dependencia', 'departamento', 'puesto', 'roles', 'fecha_alta',
+        )
+        read_only_fields = fields
+
+    def get_nombre_completo(self, obj):
+        return ' '.join(p for p in (obj.nombre, obj.apellido_paterno, obj.apellido_materno) if p)
+
+    def get_roles(self, obj):
+        return sorted(obj.roles.values_list('nombre', flat=True))
+
+
 class UserSerializer(serializers.ModelSerializer):
     genero_name = serializers.SerializerMethodField()
     roles_list = serializers.SerializerMethodField()

@@ -40,3 +40,17 @@ class DynamicPageNumberPaginationTests(TestCase):
     def test_valor_no_reconocido_pagina_normalmente(self):
         page = self.paginator.paginate_queryset(self.queryset, self._request('/algo/?pagination=algo-random'))
         self.assertIsNotNone(page)
+
+
+class PageSizeQueryParamTests(TestCase):
+    def setUp(self):
+        self.factory = APIRequestFactory()
+        self.paginator = DynamicPageNumberPagination()
+
+    def test_page_size_del_cliente(self):
+        page = self.paginator.paginate_queryset(list(range(30)), Request(self.factory.get('/a/?page_size=7')))
+        self.assertEqual(len(page), 7)
+
+    def test_page_size_tope_100(self):
+        page = self.paginator.paginate_queryset(list(range(300)), Request(self.factory.get('/a/?page_size=1000')))
+        self.assertEqual(len(page), 100)

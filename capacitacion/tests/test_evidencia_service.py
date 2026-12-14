@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 from catalogos.models import CatalogStatus, TipeTema, TipoEvaluacion
 from capacitacion.models import (
@@ -8,6 +8,17 @@ from capacitacion.models import (
 from capacitacion.services.evidencia_service import ContenidoAjeno, EvidenciaService
 from capacitacion.services.inscripcion_service import InscripcionService
 from capacitacion.tests.base import CapacitacionTestBase
+
+
+def retrasar_inscripcion(inscripcion, horas=1):
+    """Mueve `inscrito_at` al pasado. auto_now_add toma el reloj del sistema,
+    y en Windows dos inscripciones creadas seguidas pueden recibir el mismo
+    microsegundo: así la que se creó primero es, sin ambigüedad, la más
+    antigua (precondición de las pruebas de 'la más reciente')."""
+    Inscripcion.objects.filter(pk=inscripcion.pk).update(
+        inscrito_at=inscripcion.inscrito_at - timedelta(hours=horas),
+    )
+    inscripcion.refresh_from_db()
 
 
 class EvidenciaServiceRegistrarProgresoTests(CapacitacionTestBase):
@@ -40,6 +51,7 @@ class EvidenciaServiceRegistrarProgresoTests(CapacitacionTestBase):
         periodo_b = Periodo.objects.create(
             curso=self.curso_b, nombre='Convocatoria 1', fecha_inicio=date(2026, 2, 1),
         )
+        retrasar_inscripcion(self.inscripcion)
         inscripcion_b = InscripcionService.crear(colaborador=self.colaborador, periodo=periodo_b)
         self.assertIsInstance(inscripcion_b, Inscripcion)
         self.assertGreater(inscripcion_b.inscrito_at, self.inscripcion.inscrito_at)
@@ -69,6 +81,7 @@ class EvidenciaServiceProgresoIndependientePorInscripcionTests(CapacitacionTestB
         periodo_2 = Periodo.objects.create(
             curso=self.curso_a, nombre='Convocatoria 2', fecha_inicio=date(2026, 2, 1),
         )
+        retrasar_inscripcion(self.inscripcion_1)
         inscripcion_2 = InscripcionService.crear(colaborador=self.colaborador, periodo=periodo_2)
         self.assertIsInstance(inscripcion_2, Inscripcion)
         self.assertGreater(inscripcion_2.inscrito_at, self.inscripcion_1.inscrito_at)
@@ -84,6 +97,27 @@ class EvidenciaServiceProgresoIndependientePorInscripcionTests(CapacitacionTestB
             ProgresoTema.objects.filter(inscripcion=inscripcion_2, tema=self.tema_a).count(), 1,
         )
         self.assertNotEqual(resultado_1.pk, resultado_2.pk)
+
+
+class EvidenciaServiceEmpateDeInscritoAtTests(CapacitacionTestBase):
+    """Dos inscripciones activas al mismo curso con el MISMO `inscrito_at`
+    (posible con la resolución del reloj): el progreso va siempre a la creada
+    después, nunca a una al azar según el orden que devuelva la BD."""
+
+    def test_empate_de_inscrito_at_se_resuelve_por_la_creada_despues(self):
+        periodo_1 = Periodo.objects.create(
+            curso=self.curso_a, nombre='Convocatoria 1', fecha_inicio=date(2026, 1, 1),
+        )
+        periodo_2 = Periodo.objects.create(
+            curso=self.curso_a, nombre='Convocatoria 2', fecha_inicio=date(2026, 2, 1),
+        )
+        primera = InscripcionService.crear(colaborador=self.colaborador, periodo=periodo_1)
+        segunda = InscripcionService.crear(colaborador=self.colaborador, periodo=periodo_2)
+        Inscripcion.objects.filter(pk__in=[primera.pk, segunda.pk]).update(inscrito_at=primera.inscrito_at)
+
+        resultado = EvidenciaService.registrar_progreso(colaborador=self.colaborador, tema=self.tema_a)
+        self.assertIsInstance(resultado, ProgresoTema)
+        self.assertEqual(resultado.inscripcion, segunda)
 
 
 class EvidenciaServiceRegistrarRespuestaBloqueTests(CapacitacionTestBase):

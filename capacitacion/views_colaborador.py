@@ -1,9 +1,11 @@
 from rest_framework.response import Response
+from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
 from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
 
 from user.authenticate import CustomJWTAuthentication
+from capacitacion.views import _scope_por_empresa
 
 from capacitacion.models import (
     Inscripcion, Periodo, ProgresoTema, ResultadoEvaluacion,
@@ -25,6 +27,7 @@ from capacitacion.serializers import (
 from capacitacion.services.evidencia_service import (
     ContenidoAjeno, EvidenciaService, InscripcionNoEncontrada, IntentosAgotados,
 )
+from capacitacion.services.avisos_service import AvisosService
 from capacitacion.services.inscripcion_service import InscripcionDuplicada, InscripcionService, PeriodoNoAbierto
 
 
@@ -232,19 +235,53 @@ class CursoColaboradorViewSet(_BaseReadOnlyViewSet):
         return _base_cursos_qs()
 
 
+def cursos_visibles_para(user):
+    """Cursos que la Vista de plataforma le muestra al usuario (ver MisCursosViewSet)."""
+    if user.is_superuser or user.roles.filter(nombre='Administrador').exists():
+        return _scope_por_empresa(_base_cursos_qs(), user)
+    if not user.puesto_id:
+        return Curso.objects.none()
+    return (
+        _base_cursos_qs()
+        .filter(competencia_cursos__competencia__competencia_puestos__puesto=user.puesto)
+        .distinct()
+    )
+
+
+class MisAvisosView(APIView):
+    """Avisos automáticos del usuario (reporte dic 2026, R17).
+
+    GET  /capacitacion/mis-avisos/                 → { no_leidos, results: [...] }
+    POST /capacitacion/mis-avisos/marcar-leidos/   → marca todo lo actual como leído
+    """
+    authentication_classes = [CustomJWTAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        avisos = AvisosService.calcular(request.user, cursos_visibles_para(request.user))
+        return Response(AvisosService.como_dict(avisos))
+
+
+class MarcarAvisosLeidosView(APIView):
+    authentication_classes = [CustomJWTAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        AvisosService.marcar_leidos(request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 class MisCursosViewSet(_BaseReadOnlyViewSet):
-    """GET /mis-cursos/ — cursos que corresponden a las competencias del puesto del colaborador."""
+    """GET /mis-cursos/ — cursos que corresponden a las competencias del puesto del colaborador.
+
+    Un Administrador (o superusuario) ve todos los cursos activos que administra
+    — mismo ámbito por empresa que el editor — para revisar la maquetación
+    desde la Vista de plataforma aunque el curso aún no esté ligado a una
+    competencia de su puesto (reporte dic 2026, R12)."""
     serializer_class = CursoColaboradorSerializer
 
     def get_queryset(self):
-        user = self.request.user
-        if not user.puesto_id:
-            return Curso.objects.none()
-        return (
-            _base_cursos_qs()
-            .filter(competencia_cursos__competencia__competencia_puestos__puesto=user.puesto)
-            .distinct()
-        )
+        return cursos_visibles_para(self.request.user)
 
 
 class ModuloColaboradorViewSet(_BaseReadOnlyViewSet):

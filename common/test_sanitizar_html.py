@@ -8,7 +8,16 @@ class SanitizarTextoEnriquecidoTests(SimpleTestCase):
     como HTML — si no se sanitiza, un payload malicioso guardado una vez se
     ejecutaría en el navegador de cada colaborador que vea ese tema (stored
     XSS vía dangerouslySetInnerHTML en el frontend). Allowlist pactada con el
-    frontend: b, strong, i, em, u, a, ul, li, br; en <a> solo href/rel/target."""
+    frontend: p, b, strong, i, em, u, a, ul, ol, li, br; en <a> solo href/rel/target."""
+
+    def test_permite_parrafos_sin_atributos(self):
+        """El editor guarda un <p> por párrafo; quitarlo pega todo en una línea."""
+        self.assertEqual(sanitizar_texto_enriquecido('<p>uno</p><p>dos</p>'), '<p>uno</p><p>dos</p>')
+        self.assertEqual(sanitizar_texto_enriquecido('<p style="color:red" onclick="x()">a</p>'), '<p>a</p>')
+
+    def test_permite_lista_numerada(self):
+        html = '<ol><li>uno</li><li>dos</li></ol>'
+        self.assertEqual(sanitizar_texto_enriquecido(html), html)
 
     def test_permite_negritas_cursivas_subrayado(self):
         html = '<b>negrita</b> <strong>fuerte</strong> <i>cursiva</i> <em>enfasis</em> <u>subrayado</u>'
@@ -42,11 +51,11 @@ class SanitizarTextoEnriquecidoTests(SimpleTestCase):
         self.assertNotIn('onerror', resultado)
 
     def test_elimina_tags_fuera_de_la_allowlist(self):
-        html = '<span style="color:red">texto</span><mark>resaltado</mark><p>parrafo</p>'
+        html = '<span style="color:red">texto</span><mark>resaltado</mark><div>bloque</div>'
         resultado = sanitizar_texto_enriquecido(html)
         self.assertNotIn('<span', resultado)
         self.assertNotIn('<mark', resultado)
-        self.assertNotIn('<p>', resultado)
+        self.assertNotIn('<div', resultado)
 
     def test_elimina_class_y_otros_atributos_en_a(self):
         html = '<a href="https://ejemplo.com" class="link" onclick="algo()">ver</a>'

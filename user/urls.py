@@ -4,6 +4,7 @@ from .views import (
     CustomTokenRefreshView,
     CustomTokenVerifyView,
     LogoutView,
+    PerfilView,
     ProfileView
 )
 from .view import UserViewSet, IsSuperUser, RoleModelViewSet
@@ -20,6 +21,7 @@ urlpatterns = [
     path("auth/verify/", CustomTokenVerifyView.as_view()),
     path("logout/", LogoutView.as_view()),
     path('user/me/', ProfileView.as_view()),
+    path('user/me/perfil/', PerfilView.as_view()),
     
     path('auth/roles/', IsSuperUser.as_view(), name="get"),
 

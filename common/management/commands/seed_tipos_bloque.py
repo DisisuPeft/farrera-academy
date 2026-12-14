@@ -24,6 +24,12 @@ TIPOS = {
         {"campos": ["texto", "imagen_url", "imagen_archivo", "variante"], "defaults": {"variante": "dinamico"}},
         ["soporta_imagen", "interactivo"],
     ),
+    "solo-imagen": (
+        "Solo imagen", CategoriaPedagogica.CONTENIDO,
+        "Imagen sola, sin texto, con su pie de imagen (reporte dic 2026, R15).",
+        {"campos": ["imagen_url", "imagen_archivo"]},
+        ["soporta_imagen"],
+    ),
     "texto-presentacion-paneles": (
         "Texto con presentación y paneles", CategoriaPedagogica.CONTENIDO,
         "Carrusel de paneles superpuestos, cada uno con imagen y lista de ítems.",
@@ -111,7 +117,7 @@ TIPOS = {
         "Verdadero o falso", CategoriaPedagogica.EVALUACION,
         "Afirmación con dos opciones fijas (Verdadero / Falso) vía 'opciones'. "
         "Mismo mecanismo que 'opcion-multiple', con exactamente 2 opciones.",
-        {"campos": ["texto"], "opciones": "opciones", "opciones_fijas": ["Verdadero", "Falso"]},
+        {"campos": ["texto", "explicacion", "respuesta_verdadero"], "opciones": "opciones", "opciones_fijas": ["Verdadero", "Falso"]},
         ["soporta_opciones", "autoevaluable", "no_requiere_calificacion_manual"],
     ),
 }

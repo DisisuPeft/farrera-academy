@@ -158,7 +158,16 @@ class ContenidoBloque(BaseModel):
         blank=True,
         null=True,
     )
+    # Pie de imagen (ver PieDeImagenMixin en serializers/curso.py): obligatorio
+    # en la API cuando el bloque tiene imagen.
+    imagen_descripcion = models.CharField(max_length=300, blank=True)
+    imagen_fuente = models.CharField(max_length=200, blank=True)
+    imagen_fecha = models.CharField(max_length=100, blank=True)
     embed_url = models.CharField(max_length=500, blank=True)
+    # Bloque "Verdadero o falso" (reporte dic 2026, R16): explicación breve que
+    # el colaborador ve DESPUÉS de responder (nunca antes: revelaría la
+    # respuesta). Texto plano.
+    explicacion = models.TextField(blank=True)
 
     class Meta:
         ordering = ['tema', 'orden']
@@ -198,6 +207,22 @@ class ContenidoBloqueItem(BaseModel):
         blank=True,
         null=True,
     )
+    # Pie de imagen: mismo contrato que en ContenidoBloque.
+    imagen_descripcion = models.CharField(max_length=300, blank=True)
+    imagen_fuente = models.CharField(max_length=200, blank=True)
+    imagen_fecha = models.CharField(max_length=100, blank=True)
+    # Segunda imagen (reverso) de una tarjeta — reporte dic 2026, R07. Si la
+    # tiene, la tarjeta se puede voltear: frente = imagen + título, reverso =
+    # esta imagen + texto. Lleva su propio pie, con las mismas reglas.
+    imagen_reverso_url = models.CharField(max_length=500, blank=True)
+    imagen_reverso_archivo = models.ImageField(
+        upload_to='capacitacion/imagenes/items/',
+        blank=True,
+        null=True,
+    )
+    imagen_reverso_descripcion = models.CharField(max_length=300, blank=True)
+    imagen_reverso_fuente = models.CharField(max_length=200, blank=True)
+    imagen_reverso_fecha = models.CharField(max_length=100, blank=True)
     # Datos libres propios del ítem (ej. la lista de ubicaciones de un panel de agencias)
     items = models.JSONField(null=True, blank=True)
 

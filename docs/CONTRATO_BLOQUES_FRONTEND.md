@@ -214,6 +214,16 @@ Un solo modelo genérico cubre 8 tipos distintos — el **significado** de cada 
 | `objetivos-aprendizaje` | el objetivo en sí | (no se usa) | (no se usa) | — |
 | `texto-paneles` (caso con datos tabulares, ej. lista de agencias de un panel) | título del panel | (no se usa) | imagen del panel | lista libre, ej. `["Tuxtla Gutiérrez, Chiapas", ...]` |
 
+**Segunda imagen de una tarjeta (reverso, R07).** `ContenidoBloqueItem` también trae
+`imagen_reverso_url`, `imagen_reverso_archivo` (URL protegida `/api/media/...`, igual que
+`imagen_archivo`) y su pie `imagen_reverso_descripcion`/`imagen_reverso_fuente`/`imagen_reverso_fecha`.
+Si una tarjeta de `texto-tarjetas` tiene segunda imagen, el frontend la muestra como tarjeta que se
+voltea: frente = imagen + `titulo`; reverso = segunda imagen + `texto`.
+
+**Pie de imagen.** Toda imagen (la del bloque, la del ítem y la segunda del ítem) exige su
+descripción (`imagen_descripcion` / `imagen_reverso_descripcion`); fuente y fecha son opcionales.
+Sin descripción la API responde `400` con el error en ese mismo campo.
+
 `items` es JSON sin estructura fija — úsalo solo cuando el tipo lo pida explícitamente (ningún
 `config` actual declara `items` como obligatorio; es terreno libre para casos como el panel de
 ubicaciones de agencias del mockup original).
@@ -282,6 +292,13 @@ PATCH /api/capacitacion/bloque-opciones/reordenar/
 pregunta) se crea/edita normalmente vía `/api/capacitacion/bloques/` con `tipo` = id de
 `opcion-multiple`/`verdadero-falso`.
 
+**Atajo para `verdadero-falso` (v4):** en `/api/capacitacion/bloques/` el bloque acepta
+`respuesta_verdadero` (`true`/`false`, solo escritura) y `explicacion` (texto plano). Al guardar,
+el servidor crea (si faltan) las opciones `Verdadero` (orden 1) y `Falso` (orden 2) y marca como
+correcta exactamente una. Al leer, `respuesta_verdadero` se devuelve calculada de las opciones
+(`null` si aún no hay respuesta correcta, y siempre `null` en otros tipos). El editor no necesita
+llamar a `bloque-opciones` para este tipo.
+
 ### Lo que ve el colaborador
 
 Dentro de `GET /api/capacitacion/ver/bloques/`, el bloque trae `opciones` **sin** `es_correcta`:
@@ -301,10 +318,13 @@ Body: { "bloque": 59, "opcion_seleccionada": 1 }
 {
   "id": 10, "bloque": 59, "bloque_texto": "¿2+2?",
   "opcion_seleccionada": 1, "es_correcta": true,
+  "explicacion": "Porque 2 + 2 = 4.", "opcion_correcta": 1,
   "respondido_at": "...", "activo": true
 }
 ```
 
+- `explicacion` y `opcion_correcta` (id de la opción correcta) solo llegan **después** de
+  responder; el bloque de `/ver/bloques/` no los incluye (v4).
 - `es_correcta` se calcula **en el servidor** a partir de `opcion_seleccionada.es_correcta` — aunque
   el cliente lo mande en el payload, se ignora.
 - Si `opcion_seleccionada` no pertenece a `bloque`: `400` con
@@ -376,12 +396,13 @@ frontend, lo que no está en esta lista se elimina en el `POST`/`PATCH`, no se r
 
 | Tag | Atributos permitidos |
 |---|---|
+| `<p>` | `class`, solo con el valor exacto `text-center` o `text-justify` (alineación, R08) |
 | `<b>`, `<strong>`, `<i>`, `<em>`, `<u>`, `<br>` | ninguno |
-| `<ul>`, `<li>` | ninguno |
+| `<ul>`, `<ol>`, `<li>` | ninguno |
 | `<a>` | `href` (solo `http:`, `https:`, `mailto:` — `javascript:` se elimina), `rel`, `target` |
 
-Cualquier otro tag (`<p>`, `<span>`, `<mark>`, `<img>`, `<script>`, `<style>`, `<div>`, …) y
-cualquier atributo fuera de los listados (`class`, `id`, `style`, `onerror`, `onclick`, …) se
+Cualquier otro tag (`<span>`, `<mark>`, `<img>`, `<script>`, `<style>`, `<div>`, …) y
+cualquier atributo fuera de los listados (`class` con otro valor u otro tag, `id`, `style`, `onerror`, `onclick`, …) se
 eliminan al guardar — el backend nunca los conserva ni los devuelve. Backend y frontend sanitizan
 con la misma lista (defensa en profundidad): si el editor ya restringe a esto, el backend no
 debería cambiar nada de lo que mandes.
@@ -438,6 +459,22 @@ PATCH  /api/capacitacion/bloques/reordenar/
 ---
 
 ## Changelog de este contrato
+
+- v4 (2026-12-14): tipo `solo-imagen` (imagen con su pie, sin texto; R15). Medidas de imagen por
+  tipo de bloque (R14): el servidor rechaza con `400` en `imagen_archivo`/`imagen_reverso_archivo`
+  un formato distinto de JPG/PNG/WebP o un archivo más pesado que el máximo del tipo
+  (`capacitacion/medidas_imagen.py`; el frontend replica la tabla en `medidas-imagen.ts`).
+  `verdadero-falso`: `respuesta_verdadero` y `explicacion` en el bloque, y `explicacion` /
+  `opcion_correcta` en la respuesta del colaborador (§7; R16). Avisos automáticos
+  `GET /api/capacitacion/mis-avisos/` y `POST /api/capacitacion/mis-avisos/marcar-leidos/` (R17).
+  Perfil de solo lectura `GET /api/user/me/perfil/` (R18).
+  Apartado 4, opción B: `texto-presentacion` (y el combinado `texto-presentacion-paneles`) se
+  muestran como presentación 16:9 con flechas y barra de progreso; `texto-paneles` como pestañas en
+  formato compacto, por lo que su medida de imagen pasó a 4:3 (1280 × 960 px, máximo 1.5 MB).
+  Sin cambios en la API ni en los datos.
+- v3 (2026-12-14): pie de imagen obligatorio (`imagen_descripcion`, `imagen_fuente`,
+  `imagen_fecha`) en bloques e ítems; segunda imagen de tarjeta `imagen_reverso_*` con su pie
+  (R07); `<p class="text-center|text-justify">` para la alineación de párrafos (R08).
 
 - v2 (2026-12-05): `texto`/`titulo` de `ContenidoBloque`/`ContenidoBloqueItem` aceptan HTML
   enriquecido — ver §10. Allowlist pactada con el frontend: `b, strong, i, em, u, a, ul, li, br`

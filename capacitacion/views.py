@@ -8,6 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework import status
+from rest_framework.filters import SearchFilter
 
 from user.authenticate import CustomJWTAuthentication
 from user.permission import HasRoleWithRoles
@@ -107,8 +108,14 @@ class _BaseAdminViewSet(ModelViewSet):
 # ---------------------------------------------------------------------------
 
 class CursoViewSet(_BaseAdminViewSet):
-    queryset = Curso.objects.select_related('status', 'empresa').all()
+    # 'id' como desempate: dos cursos con el mismo título no deben saltar de
+    # una página a otra entre peticiones.
+    queryset = Curso.objects.select_related('status', 'empresa').order_by('titulo', 'id')
     serializer_class = CursoSerializer
+    # ?search= de la lista de cursos del dashboard. Se agrega a los backends
+    # globales en vez de reemplazarlos.
+    filter_backends = [*_BaseAdminViewSet.filter_backends, SearchFilter]
+    search_fields = ['titulo', 'descripcion']
 
     def get_queryset(self):
         qs = super().get_queryset()

@@ -7,6 +7,9 @@ from capacitacion.models import (
 )
 from competencias.models import CompetenciaCurso
 from common.serializers import ArchivoProtegidoField, ImagenProtegidaField
+from capacitacion.serializers.curso import (
+    CAMPOS_IMAGEN_REVERSO, CAMPOS_PIE_DE_IMAGEN, CAMPOS_PIE_DE_IMAGEN_REVERSO, url_stream_video,
+)
 
 
 def _hay_intento_aprobado(resultados):
@@ -98,12 +101,16 @@ class MiRespuestaBloqueSerializer(serializers.ModelSerializer):
     servidor y nunca se recibe del cliente.
     """
     bloque_texto = serializers.CharField(source='bloque.texto', read_only=True)
+    # Solo después de responder (R16): la explicación breve y cuál era la
+    # opción correcta, para la pantalla de acierto o error.
+    explicacion = serializers.CharField(source='bloque.explicacion', read_only=True)
+    opcion_correcta = serializers.SerializerMethodField()
 
     class Meta:
         model = ContenidoBloqueRespuesta
         fields = (
             'id', 'bloque', 'bloque_texto', 'opcion_seleccionada',
-            'es_correcta', 'respondido_at', 'activo',
+            'es_correcta', 'explicacion', 'opcion_correcta', 'respondido_at', 'activo',
         )
         read_only_fields = ('es_correcta', 'respondido_at', 'activo')
 
@@ -123,10 +130,15 @@ class MiRespuestaBloqueSerializer(serializers.ModelSerializer):
             es_correcta=opcion.es_correcta,
         )
 
+    def get_opcion_correcta(self, obj):
+        correcta = obj.bloque.opciones.filter(es_correcta=True).order_by('orden').first()
+        return correcta.id if correcta else None
+
 
 # ---------------------------------------------------------------------------
 # Serializers de lectura (contenido del curso para colaboradores)
 # ---------------------------------------------------------------------------
+
 
 class _CompetenciaCursoResumenSerializer(serializers.ModelSerializer):
     nombre = serializers.CharField(source='competencia.nombre', read_only=True)
@@ -253,10 +265,14 @@ class TemaColaboradorSerializer(serializers.ModelSerializer):
 
 class ContenidoBloqueItemColaboradorSerializer(serializers.ModelSerializer):
     imagen_archivo = ImagenProtegidaField(required=False, allow_null=True)
+    imagen_reverso_archivo = ImagenProtegidaField(required=False, allow_null=True)
 
     class Meta:
         model = ContenidoBloqueItem
-        fields = ('id', 'orden', 'titulo', 'texto', 'imagen_url', 'imagen_archivo', 'items')
+        fields = (
+            'id', 'orden', 'titulo', 'texto', 'imagen_url', 'imagen_archivo', *CAMPOS_PIE_DE_IMAGEN,
+            *CAMPOS_IMAGEN_REVERSO, *CAMPOS_PIE_DE_IMAGEN_REVERSO, 'items',
+        )
 
 
 class ContenidoBloqueArchivoColaboradorSerializer(serializers.ModelSerializer):
@@ -287,16 +303,11 @@ class ContenidoBloqueColaboradorSerializer(serializers.ModelSerializer):
         fields = (
             'id', 'tema', 'tipo_nombre', 'tipo_codigo', 'orden', 'texto', 'variante',
             'items', 'filas', 'video_url', 'video_stream_url',
-            'imagen_url', 'imagen_archivo', 'embed_url', 'bloque_items', 'archivos', 'opciones',
+            'imagen_url', 'imagen_archivo', *CAMPOS_PIE_DE_IMAGEN, 'embed_url', 'bloque_items', 'archivos', 'opciones',
         )
 
     def get_video_stream_url(self, obj):
-        if not obj.video_archivo:
-            return None
-        request = self.context.get('request')
-        if request is None:
-            return None
-        return request.build_absolute_uri(f'/api/capacitacion/stream/{obj.pk}/')
+        return url_stream_video(obj, self.context)
 
 
 class OpcionColaboradorSerializer(serializers.ModelSerializer):

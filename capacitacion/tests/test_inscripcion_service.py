@@ -1,8 +1,9 @@
 import threading
+import time
 from datetime import date
 
-from django.db import connection
-from django.test import TransactionTestCase
+from django.db import connection, transaction
+from django.test import TransactionTestCase, skipUnlessDBFeature
 from rest_framework.test import APIClient
 
 from django.utils import timezone
@@ -49,11 +50,17 @@ class InscripcionServiceCrearTests(CapacitacionTestBase):
         self.assertIsNone(inscripcion.completado_at)
 
 
+@skipUnlessDBFeature('has_select_for_update')
 class ConcurrenciaTest(TransactionTestCase):
     """T005: dos hilos reales (conexiones de BD separadas) intentan crear la
     misma Inscripcion (colaborador, periodo) a la vez. Como máximo una debe
     tener éxito — esto exige bloqueo real (select_for_update), no solo un
-    chequeo secuencial de existencia."""
+    chequeo secuencial de existencia.
+
+    Solo corre en bases con bloqueo de filas (PostgreSQL, la de producción).
+    En SQLite select_for_update no bloquea nada y el segundo hilo choca con
+    'database table is locked': la prueba fallaba o pasaba al azar sin medir
+    el bloqueo que dice verificar."""
 
     def setUp(self):
         self.empresa = Empresa.objects.create(razon_social='Empresa Concurrencia', slug='empresa-concurrencia')
@@ -69,35 +76,163 @@ class ConcurrenciaTest(TransactionTestCase):
             curso=self.curso, nombre='Convocatoria concurrencia', fecha_inicio=date(2026, 1, 1),
         )
 
+    # Tiempo máximo de toda la carrera. Si un hilo queda bloqueado (p.ej. sin
+    # el select_for_update del servicio), la prueba falla en vez de colgar la
+    # suite; en PostgreSQL además cada sentencia se corta a los
+    # LIMITE_BD_SEGUNDOS, para que el hilo suelte sus bloqueos y el
+    # TransactionTestCase pueda limpiar la base al terminar.
+    LIMITE_SEGUNDOS = 15
+    LIMITE_BD_SEGUNDOS = 10
+
     def test_como_maximo_una_inscripcion_exitosa_bajo_concurrencia_real(self):
         resultados = []
+        errores = []
         barrera = threading.Barrier(2)
 
         def intentar():
             try:
+                if connection.vendor == 'postgresql':
+                    with connection.cursor() as cursor:
+                        cursor.execute(f"SET lock_timeout = '{self.LIMITE_BD_SEGUNDOS}s'")
+                        cursor.execute(f"SET statement_timeout = '{self.LIMITE_BD_SEGUNDOS}s'")
                 barrera.wait(timeout=5)
                 resultado = InscripcionService.crear(colaborador=self.colaborador, periodo=self.periodo)
                 resultados.append(resultado)
+            except Exception as exc:  # se reporta en el fallo de la prueba
+                errores.append(repr(exc))
             finally:
                 connection.close()
 
-        hilos = [threading.Thread(target=intentar) for _ in range(2)]
+        # daemon: un hilo que nunca termina no impide que el proceso de
+        # pruebas salga.
+        hilos = [threading.Thread(target=intentar, daemon=True) for _ in range(2)]
         for hilo in hilos:
             hilo.start()
+        limite = time.monotonic() + self.LIMITE_SEGUNDOS
         for hilo in hilos:
-            hilo.join()
+            hilo.join(timeout=max(0, limite - time.monotonic()))
+
+        colgados = sum(hilo.is_alive() for hilo in hilos)
+        if colgados:
+            self.fail(
+                f'{colgados} hilo(s) siguen bloqueados después de {self.LIMITE_SEGUNDOS}s: '
+                'crear() no debe quedar esperando indefinidamente a la otra inscripción '
+                f'(errores de los demás hilos: {errores or "ninguno"})',
+            )
 
         self.assertEqual(
             len(resultados), 2,
             'un hilo no llegó a devolver resultado: crear() debe absorber la '
             'IntegrityError de la carrera y devolver InscripcionDuplicada(), '
-            'nunca dejar que una excepción se propague fuera del hilo',
+            f'nunca dejar que una excepción se propague fuera del hilo (errores: {errores})',
         )
         exitosos = [r for r in resultados if isinstance(r, Inscripcion)]
         self.assertEqual(len(exitosos), 1)
         self.assertEqual(
             Inscripcion.objects.filter(colaborador=self.colaborador, periodo=self.periodo).count(), 1,
         )
+
+    def test_no_inscribe_en_un_periodo_que_se_esta_cerrando(self):
+        """Lo que solo el bloqueo protege (la restricción de unicidad no):
+        mientras otra transacción está cerrando el periodo, crear() debe
+        ESPERAR a que termine y entonces ver el periodo cerrado. Sin
+        select_for_update, crear() lee el estado anterior ('abierto') y deja
+        una inscripción en un periodo ya cerrado.
+
+        Sin pausas fijas: la prueba consulta pg_stat_activity hasta ver que el
+        hilo de la inscripción está esperando un bloqueo (con bloqueo) o que
+        ya terminó (sin bloqueo)."""
+        if connection.vendor != 'postgresql':
+            self.skipTest('la espera por bloqueo se observa en pg_stat_activity (PostgreSQL)')
+
+        cerrando = threading.Event()
+        soltar = threading.Event()
+        inscripcion_pid = []
+        resultados = []
+        errores = []
+
+        def limitar_sentencias():
+            with connection.cursor() as cursor:
+                cursor.execute(f"SET lock_timeout = '{self.LIMITE_BD_SEGUNDOS}s'")
+                cursor.execute(f"SET statement_timeout = '{self.LIMITE_BD_SEGUNDOS}s'")
+
+        def cerrar_periodo():
+            # Transacción que cierra el periodo y lo mantiene bloqueado hasta
+            # que la prueba la deja confirmar.
+            try:
+                limitar_sentencias()
+                with transaction.atomic():
+                    periodo = Periodo.objects.select_for_update().get(pk=self.periodo.pk)
+                    periodo.estado = Periodo.Estado.CERRADO
+                    periodo.save(update_fields=['estado'])
+                    cerrando.set()
+                    soltar.wait(timeout=self.LIMITE_SEGUNDOS)
+            except Exception as exc:
+                errores.append(f'cierre: {exc!r}')
+                cerrando.set()
+            finally:
+                connection.close()
+
+        def inscribir():
+            try:
+                limitar_sentencias()
+                with connection.cursor() as cursor:
+                    cursor.execute('SELECT pg_backend_pid()')
+                    inscripcion_pid.append(cursor.fetchone()[0])
+                resultados.append(
+                    InscripcionService.crear(colaborador=self.colaborador, periodo=self.periodo),
+                )
+            except Exception as exc:
+                errores.append(f'inscripción: {exc!r}')
+            finally:
+                connection.close()
+
+        cierre = threading.Thread(target=cerrar_periodo, daemon=True)
+        cierre.start()
+        self.assertTrue(cerrando.wait(timeout=self.LIMITE_SEGUNDOS), 'el cierre del periodo no empezó')
+        self.assertEqual(errores, [])
+
+        inscripcion = threading.Thread(target=inscribir, daemon=True)
+        inscripcion.start()
+
+        # Esperar a que la inscripción termine o quede esperando el bloqueo.
+        esperaba_bloqueo = False
+        limite = time.monotonic() + self.LIMITE_SEGUNDOS
+        while time.monotonic() < limite and inscripcion.is_alive():
+            if inscripcion_pid:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        'SELECT wait_event_type FROM pg_stat_activity WHERE pid = %s',
+                        [inscripcion_pid[0]],
+                    )
+                    fila = cursor.fetchone()
+                if fila and fila[0] == 'Lock':
+                    esperaba_bloqueo = True
+                    break
+            time.sleep(0.02)
+
+        terminó_antes_del_cierre = not inscripcion.is_alive()
+        soltar.set()
+        cierre.join(timeout=self.LIMITE_SEGUNDOS)
+        inscripcion.join(timeout=self.LIMITE_SEGUNDOS)
+        if cierre.is_alive() or inscripcion.is_alive():
+            self.fail(f'un hilo sigue bloqueado después de {self.LIMITE_SEGUNDOS}s (errores: {errores or "ninguno"})')
+
+        self.assertEqual(errores, [])
+        self.assertFalse(
+            terminó_antes_del_cierre,
+            'crear() terminó mientras el periodo se estaba cerrando, sin esperar: '
+            'falta el bloqueo del periodo (select_for_update) en InscripcionService.crear',
+        )
+        self.assertTrue(esperaba_bloqueo, 'crear() no llegó a esperar el bloqueo del periodo')
+        self.assertEqual(len(resultados), 1)
+        self.assertIsInstance(
+            resultados[0], PeriodoNoAbierto,
+            f'crear() devolvió {resultados[0]!r} en un periodo que se cerró mientras esperaba: '
+            'leyó el estado anterior del periodo. Falta el bloqueo del periodo '
+            '(select_for_update) en InscripcionService.crear',
+        )
+        self.assertFalse(Inscripcion.objects.filter(periodo=self.periodo).exists())
 
 
 class RepeticionTest(CapacitacionTestBase):

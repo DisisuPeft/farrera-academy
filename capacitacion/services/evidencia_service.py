@@ -19,10 +19,12 @@ class EvidenciaService:
         """Inscripción no finalizada del colaborador cuyo curso coincide con el
         del contenido referenciado (plan §3: EvidenciaService.registrar_progreso,
         precondición). Si hay varias (p.ej. periodos distintos del mismo curso,
-        AC3/AC16), se usa la más reciente por `inscrito_at`."""
+        AC3/AC16), se usa la más reciente por `inscrito_at`; si dos coinciden
+        en el mismo instante, desempata la creada después (`pk` mayor), igual
+        que `_inscripcion_del_curso` en serializers/colaborador.py."""
         return Inscripcion.objects.filter(
             colaborador=colaborador, curso=curso, completado_at__isnull=True,
-        ).order_by('-inscrito_at').first()
+        ).order_by('-inscrito_at', '-pk').first()
 
     @staticmethod
     def _tiene_alguna_inscripcion_activa(colaborador):
