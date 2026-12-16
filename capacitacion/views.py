@@ -1,3 +1,5 @@
+from urllib.parse import quote
+
 from django.conf import settings
 from django.db import models, transaction
 from django.http import HttpResponse, FileResponse
@@ -520,6 +522,6 @@ class VideoStreamView(APIView):
             return FileResponse(bloque.video_archivo.open('rb'), content_type='video/mp4')
 
         response = HttpResponse(content_type='video/mp4')
-        response['X-Accel-Redirect'] = f'/media/{bloque.video_archivo.name}'
+        response['X-Accel-Redirect'] = f'/media/{quote(bloque.video_archivo.name)}'
         response['Content-Disposition'] = 'inline'
         return response

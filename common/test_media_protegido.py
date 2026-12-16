@@ -1,8 +1,13 @@
+from unittest.mock import patch
+
 from django.conf import settings
+from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from capacitacion.tests.base import hacer_usuario
+from capacitacion.views import VideoStreamView
+from common.serializers import ImagenProtegidaField
 from sistema.models import Empresa, Dependencia
 
 
@@ -29,6 +34,23 @@ class MediaProtegidaTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp['X-Accel-Redirect'], '/media/capacitacion/imagenes/bloques/algo.jpg')
         self.assertEqual(resp.content, b'')
+
+    @override_settings(DEBUG=False, MEDIA_URL='/media/')
+    def test_imagen_codifica_ruta_una_vez(self):
+        self.client.force_authenticate(self.user)
+        archivo = ContentFile(b'x', name='imagenes/Diseño #1%.jpg')
+        url = ImagenProtegidaField().to_representation(archivo)
+        ruta = '/media/imagenes/Dise%C3%B1o%20%231%25.jpg'
+        self.assertEqual(url, '/api' + ruta)
+        resp = self.client.get(url)
+        self.assertEqual(resp['X-Accel-Redirect'], ruta)
+
+    @override_settings(DEBUG=False)
+    @patch('capacitacion.views.get_object_or_404')
+    def test_video_codifica_nombre_para_nginx(self, buscar):
+        buscar.return_value.video_archivo.name = 'videos/Lección 1.mp4'
+        resp = VideoStreamView().get(None, bloque_id=1)
+        self.assertEqual(resp['X-Accel-Redirect'], '/media/videos/Lecci%C3%B3n%201.mp4')
 
     def test_bloquea_path_traversal(self):
         self.client.force_authenticate(self.user)

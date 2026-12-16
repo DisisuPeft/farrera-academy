@@ -1,3 +1,5 @@
+from urllib.parse import quote
+
 from rest_framework import serializers
 
 
@@ -10,7 +12,7 @@ class _MediaProtegidaMixin:
     def to_representation(self, value):
         if not value:
             return None
-        return f'/api/media/{value.name}'
+        return f'/api/media/{quote(value.name)}'
 
 
 class ImagenProtegidaField(_MediaProtegidaMixin, serializers.ImageField):

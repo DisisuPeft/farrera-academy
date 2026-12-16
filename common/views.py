@@ -1,5 +1,6 @@
 import mimetypes
 import posixpath
+from urllib.parse import quote
 
 from django.conf import settings
 from django.http import FileResponse, Http404, HttpResponse
@@ -37,5 +38,5 @@ class MediaProtegidaView(APIView):
 
         response = HttpResponse()
         response['Content-Type'] = ''
-        response['X-Accel-Redirect'] = f'{settings.MEDIA_URL}{ruta_normalizada}'
+        response['X-Accel-Redirect'] = f'{settings.MEDIA_URL}{quote(ruta_normalizada)}'
         return response
