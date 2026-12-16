@@ -1,5 +1,6 @@
 from .curso import (
     CursoSerializer,
+    PeriodoSerializer,
     ModuloSerializer,
     TemaSerializer,
     ContenidoBloqueSerializer,
@@ -24,6 +25,7 @@ from .colaborador import (
 
 __all__ = [
     'CursoSerializer',
+    'PeriodoSerializer',
     'ModuloSerializer',
     'TemaSerializer',
     'ContenidoBloqueSerializer',

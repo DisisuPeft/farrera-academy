@@ -2,6 +2,7 @@ from urllib.parse import quote
 
 from django.conf import settings
 from django.db import models, transaction
+from django.db.models import ProtectedError
 from django.http import HttpResponse, FileResponse
 from django.shortcuts import get_object_or_404
 from rest_framework.decorators import action
@@ -10,19 +11,20 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework import status
+from rest_framework.exceptions import ValidationError
 from rest_framework.filters import SearchFilter
 
 from user.authenticate import CustomJWTAuthentication
 from user.permission import HasRoleWithRoles
 
 from capacitacion.models import (
-    Curso, Modulo, Tema, ContenidoBloque, ContenidoBloqueItem,
+    Curso, Periodo, Modulo, Tema, ContenidoBloque, ContenidoBloqueItem,
     ContenidoBloqueArchivo, ContenidoBloqueOpcion,
     Evaluacion, Pregunta, OpcionPregunta,
     Inscripcion, ProgresoTema, ResultadoEvaluacion,
 )
 from capacitacion.serializers import (
-    CursoSerializer, ModuloSerializer, TemaSerializer, ContenidoBloqueSerializer,
+    CursoSerializer, PeriodoSerializer, ModuloSerializer, TemaSerializer, ContenidoBloqueSerializer,
     ContenidoBloqueItemSerializer, ContenidoBloqueArchivoSerializer, ContenidoBloqueOpcionSerializer,
     EvaluacionSerializer, PreguntaSerializer, OpcionPreguntaSerializer,
     InscripcionSerializer, ProgresoTemaSerializer, ResultadoEvaluacionSerializer,
@@ -143,6 +145,46 @@ class CursoViewSet(_BaseAdminViewSet):
             # Un Administrador de una empresa no puede reasignar el curso a otra.
             empresa = user.dependencia.empresa if user.dependencia_id else None
             serializer.save(empresa=empresa)
+
+
+class PeriodoViewSet(_BaseAdminViewSet):
+    """Periodos de impartición (convocatorias) de un curso. Filtros: ?curso=, ?estado=."""
+    queryset = (
+        Periodo.objects.select_related('curso')
+        .annotate(total_inscritos=models.Count('inscripciones'))
+        .order_by('-fecha_inicio', '-id')
+    )
+    serializer_class = PeriodoSerializer
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        qs = _scope_por_empresa(qs, self.request.user, 'curso')
+        curso = self.request.query_params.get('curso')
+        if curso:
+            qs = qs.filter(curso_id=curso)
+        estado = self.request.query_params.get('estado')
+        if estado:
+            qs = qs.filter(estado=estado)
+        return qs
+
+    def _validar_curso_en_ambito(self, curso):
+        if not _scope_por_empresa(Curso.objects.all(), self.request.user).filter(pk=curso.pk).exists():
+            raise ValidationError({'curso': 'Curso no encontrado.'})
+
+    def perform_create(self, serializer):
+        self._validar_curso_en_ambito(serializer.validated_data['curso'])
+        serializer.save()
+
+    def destroy(self, request, *args, **kwargs):
+        periodo = self.get_object()
+        try:
+            periodo.delete()
+        except ProtectedError:
+            return Response(
+                {'detail': 'No se puede eliminar un periodo con inscripciones. Ciérralo en su lugar.'},
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class ModuloViewSet(_BaseAdminViewSet):

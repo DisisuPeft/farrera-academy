@@ -3,6 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from .views import (
     CursoViewSet,
+    PeriodoViewSet,
     ModuloViewSet,
     TemaViewSet,
     ContenidoBloqueViewSet,
@@ -36,6 +37,7 @@ from .views_colaborador import (
 # --- Admin: acceso solo para Administrador, sin filtro de usuario ---
 admin_router = DefaultRouter()
 admin_router.register(r'cursos', CursoViewSet, basename='curso')
+admin_router.register(r'periodos', PeriodoViewSet, basename='periodo')
 admin_router.register(r'modulos', ModuloViewSet, basename='modulo-curso')
 admin_router.register(r'temas', TemaViewSet, basename='tema')
 admin_router.register(r'bloques', ContenidoBloqueViewSet, basename='bloque')

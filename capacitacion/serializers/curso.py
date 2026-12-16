@@ -3,7 +3,7 @@ from django.utils.html import strip_tags
 from rest_framework import serializers
 from capacitacion.medidas_imagen import error_de_imagen
 from capacitacion.models import (
-    Curso, Modulo, Tema,
+    Curso, Periodo, Modulo, Tema,
     ContenidoBloque, ContenidoBloqueItem, ContenidoBloqueArchivo, ContenidoBloqueOpcion,
 )
 from common.serializers import ArchivoProtegidoField, ImagenProtegidaField
@@ -34,6 +34,40 @@ class CursoSerializer(serializers.ModelSerializer):
             'activo', 'creado_at', 'actualizado_at',
         )
         read_only_fields = ('creado_por', 'creado_at', 'actualizado_at')
+
+
+class PeriodoSerializer(serializers.ModelSerializer):
+    curso_titulo = serializers.CharField(source='curso.titulo', read_only=True)
+    total_inscritos = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Periodo
+        fields = (
+            'id', 'curso', 'curso_titulo', 'nombre',
+            'fecha_inicio', 'fecha_fin', 'estado', 'total_inscritos',
+            'activo', 'creado_at', 'actualizado_at',
+        )
+        read_only_fields = ('creado_at', 'actualizado_at')
+
+    def get_total_inscritos(self, obj):
+        anotado = getattr(obj, 'total_inscritos', None)
+        return anotado if anotado is not None else obj.inscripciones.count()
+
+    def validate_curso(self, curso):
+        # Las inscripciones del periodo guardan también `curso`: moverlo de curso
+        # las dejaría inconsistentes.
+        if self.instance is not None and curso != self.instance.curso:
+            raise serializers.ValidationError('No se puede cambiar el curso de un periodo existente.')
+        return curso
+
+    def validate(self, attrs):
+        inicio = attrs.get('fecha_inicio', getattr(self.instance, 'fecha_inicio', None))
+        fin = attrs.get('fecha_fin', getattr(self.instance, 'fecha_fin', None))
+        if inicio and fin and fin < inicio:
+            raise serializers.ValidationError(
+                {'fecha_fin': 'La fecha de fin no puede ser anterior a la fecha de inicio.'}
+            )
+        return attrs
 
 
 class ModuloSerializer(serializers.ModelSerializer):
