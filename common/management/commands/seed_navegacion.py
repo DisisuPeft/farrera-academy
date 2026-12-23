@@ -1,3 +1,5 @@
+from copy import deepcopy
+
 from django.contrib.auth.models import Permission
 from django.core.management.base import BaseCommand
 from django.db import transaction
@@ -162,7 +164,9 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         permisos_admin = set()
 
-        for modulo_data in MODULOS:
+        # Copia: abajo se usa pop(), y vaciar MODULOS rompería una segunda ejecución
+        # dentro del mismo proceso (ej. seed_inicial seguido de seed_fake_data).
+        for modulo_data in deepcopy(MODULOS):
             pestanias_data = modulo_data.pop("pestanias")
             modulo, created = Modulo.objects.update_or_create(
                 uuid=modulo_data["uuid"],

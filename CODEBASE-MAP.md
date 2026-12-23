@@ -20,7 +20,7 @@
 - **Auth entry:** `user/views.py::CustomTokenObtainPairView` (`/api/auth/sign/`) issues JWTs; `user/authenticate.py` (or similar) defines `CustomJWTAuthentication`, set as `DEFAULT_AUTHENTICATION_CLASSES` in `school_admin/settings.py:65-69`.
 - **Permission entry:** `DEFAULT_PERMISSION_CLASSES` in settings + a custom `HasRoleWithRoles([...])` permission class checked per-viewset — role-based (`Role.nombre`), **not** Django's built-in `Permission`/`has_perm`.
 - **Pagination entry:** `common/pagination.py::DynamicPageNumberPagination` is the project-wide default; any list endpoint supports `?pagination=false|0|no` to disable paging (built for catalog/lookup endpoints consumed by frontend dropdowns).
-- **Admin commands (non-HTTP entry points):** `common/management/commands/` — `seed_fake_data.py`, `seed_navegacion.py`, `seed_tipos_bloque.py`. These are the only way the `Modulo`/`Pestania` nav tree, the `TipoBloqueContenido` catalog, and bulk fake data get populated; there is no admin-UI equivalent.
+- **Admin commands (non-HTTP entry points):** `common/management/commands/` — `seed_inicial.py` (minimum data for a real install; calls `seed_tipos_bloque` and `seed_navegacion`), `seed_fake_data.py` (dev only), `seed_navegacion.py`, `seed_tipos_bloque.py`. These are the only way the `Modulo`/`Pestania` nav tree, the `TipoBloqueContenido` catalog, and bulk fake data get populated; there is no admin-UI equivalent.
 
 ## Request flow (traced: colaborador reads a published course's content)
 `GET /api/capacitacion/ver/bloques/?tema=<id>`
@@ -76,14 +76,16 @@ pip install -r requirements.txt
 # 3. migrate (MySQL must be running, DB `farrera_academy_local` or equivalent, user grants set up)
 python manage.py migrate
 
-# 4. seed reference data (order matters: tipos-bloque and navegacion are independent of each other,
-#    but both assume migrations are already applied)
-python manage.py seed_tipos_bloque
-python manage.py seed_navegacion
-python manage.py seed_fake_data      # optional, for realistic dev data
+# 4. seed the minimum data: catalogs, block types, roles, navigation, base empresa/dependencia.
+#    Safe to re-run. It also creates the superuser if ALL of these env vars are set:
+#    SEED_ADMIN_NUM_COLAB, SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD, SEED_ADMIN_NOMBRE,
+#    SEED_ADMIN_APELLIDO_PATERNO, SEED_ADMIN_CURP, SEED_ADMIN_RFC
+#    Optional: SEED_EMPRESA_RAZON_SOCIAL, SEED_DEPENDENCIA_NOMBRE
+python manage.py seed_inicial
 
-# 5. create a superuser if seed_fake_data didn't already (check its output — it creates one by convention)
-python manage.py createsuperuser
+# 5. optional, development only (needs DEBUG=True): fake users, courses and progress,
+#    plus a superuser with a known password. --flush deletes existing data first, users included.
+python manage.py seed_fake_data
 
 # 6. run
 python manage.py runserver

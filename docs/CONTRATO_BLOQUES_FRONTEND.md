@@ -469,8 +469,9 @@ PATCH  /api/capacitacion/bloques/reordenar/
   `GET /api/capacitacion/mis-avisos/` y `POST /api/capacitacion/mis-avisos/marcar-leidos/` (R17).
   Perfil de solo lectura `GET /api/user/me/perfil/` (R18).
   Apartado 4, opción B: `texto-presentacion` (y el combinado `texto-presentacion-paneles`) se
-  muestran como presentación 16:9 con flechas y barra de progreso; `texto-paneles` como pestañas en
-  formato compacto, por lo que su medida de imagen pasó a 4:3 (1280 × 960 px, máximo 1.5 MB).
+  muestran como presentación 16:9 con flechas y barra de progreso; `texto-paneles` como tarjetas
+  4:3 en grid (1280 × 960 px, máximo 1.5 MB) que giran al pasar el cursor (o al tocarlas): al frente
+  imagen y título; al reverso título, texto y `items`, sobre `imagen_reverso_*` atenuada si existe.
   Sin cambios en la API ni en los datos.
 - v3 (2026-12-14): pie de imagen obligatorio (`imagen_descripcion`, `imagen_fuente`,
   `imagen_fecha`) en bloques e ítems; segunda imagen de tarjeta `imagen_reverso_*` con su pie

@@ -2,8 +2,11 @@ import random
 import string
 from datetime import timedelta
 
-from django.core.management.base import BaseCommand
+from django.conf import settings
+from django.core.management import call_command
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from faker import Faker
@@ -18,11 +21,16 @@ from catalogos.models import (
     TipoEvaluacion,
     NivelCompetencia,
 )
+from common.datos_iniciales import sembrar_catalogos, sembrar_roles
 from sistema.models import Empresa, Dependencia, Departamento, Puesto
 from user.models import UserCustomize, Role
-from capacitacion.models.curso import Curso, Modulo as ModuloCurso, Tema, ContenidoBloque
+from capacitacion.models.curso import (
+    Curso, Periodo, Modulo as ModuloCurso, Tema, ContenidoBloque, ContenidoBloqueRespuesta,
+)
 from capacitacion.models.evaluacion import Evaluacion, Pregunta, OpcionPregunta
 from capacitacion.models.progreso import Inscripcion, ProgresoTema, ResultadoEvaluacion
+from capacitacion.services.finalizacion_service import FinalizacionService
+from capacitacion.services.inscripcion_service import InscripcionService
 from competencias.models.competencia import Competencia, CompetenciaCurso, CompetenciaPuesto
 from competencias.models.colaborador import CompetenciaColaborador
 from competencias.models.ruta import RutaAprendizaje, RutaAprendizajeCurso
@@ -55,20 +63,33 @@ def unique_rfc(seen):
 
 
 class Command(BaseCommand):
-    help = "Puebla la base de datos con datos falsos a partir de los modelos y crea un superusuario."
+    help = (
+        "SOLO DESARROLLO: puebla la base con datos falsos y un superusuario de contraseña "
+        "conocida. Para una instalación real usa seed_inicial."
+    )
 
     def add_arguments(self, parser):
         parser.add_argument("--flush", action="store_true", help="Borra los datos previos de los modelos poblados antes de generar nuevos.")
+        parser.add_argument("--forzar", action="store_true", help="Permite ejecutarlo con DEBUG=False.")
 
     def handle(self, *args, **options):
-        if options["flush"]:
-            self.flush_data()
+        if not settings.DEBUG and not options["forzar"]:
+            raise CommandError(
+                "seed_fake_data es solo para desarrollo y DEBUG está desactivado. "
+                "Usa seed_inicial, o --forzar si de verdad quieres datos falsos aquí."
+            )
 
         with transaction.atomic():
+            # Dentro de la transacción: si la generación falla, el borrado se revierte.
+            if options["flush"]:
+                self.flush_data()
+
             catalogos = self.seed_catalogos()
             empresa, dependencias = self.seed_sistema()
             departamentos, puestos = self.seed_organizacion()
-            roles = self.seed_roles()
+            self.stdout.write("Roles y navegación...")
+            roles = sembrar_roles()
+            call_command("seed_navegacion", stdout=self.stdout)
             usuarios = self.seed_usuarios(catalogos, dependencias, puestos, roles)
             self.seed_superusuario(dependencias)
             competencias = self.seed_competencias()
@@ -77,7 +98,8 @@ class Command(BaseCommand):
             self.seed_competencia_puesto(competencias, puestos, catalogos["nivel_competencia"])
             self.seed_rutas(competencias, cursos, catalogos["nivel_competencia"])
             self.seed_evaluaciones(cursos, catalogos["tipo_evaluacion"])
-            self.seed_progreso(usuarios, cursos)
+            periodos = self.seed_periodos(cursos)
+            self.seed_progreso(usuarios, periodos)
 
         self.stdout.write(self.style.SUCCESS("Datos falsos generados correctamente."))
 
@@ -85,8 +107,8 @@ class Command(BaseCommand):
     def flush_data(self):
         self.stdout.write("Eliminando datos previos...")
         models_in_order = [
-            ResultadoEvaluacion, ProgresoTema, Inscripcion,
-            CompetenciaColaborador, RutaAprendizajeCurso, RutaAprendizaje,
+            ContenidoBloqueRespuesta, ResultadoEvaluacion, ProgresoTema,
+            CompetenciaColaborador, Inscripcion, Periodo, RutaAprendizajeCurso, RutaAprendizaje,
             CompetenciaPuesto, CompetenciaCurso, Competencia,
             OpcionPregunta, Pregunta, Evaluacion,
             ContenidoBloque, Tema, ModuloCurso, Curso,
@@ -102,7 +124,7 @@ class Command(BaseCommand):
     # ------------------------------------------------------------------
     def seed_catalogos(self):
         self.stdout.write("Catálogos...")
-        generos = [Genero.objects.get_or_create(nombre=n)[0] for n in ["Masculino", "Femenino", "Otro"]]
+        catalogos = sembrar_catalogos()
 
         paises_data = [
             ("Ciudad de México", [("Benito Juárez", "BJ"), ("Coyoacán", "COY"), ("Tlalpan", "TLP")]),
@@ -116,57 +138,23 @@ class Command(BaseCommand):
                 loc, _ = Localidad.objects.get_or_create(country=estado, name=nombre_ciudad, clave=clave)
                 localidades.append(loc)
 
-        def crear_catalogo(model, items):
-            objs = []
-            for orden, (nombre, codigo) in enumerate(items):
-                obj, _ = model.objects.get_or_create(codigo=codigo, defaults={"nombre": nombre, "orden": orden})
-                objs.append(obj)
-            return objs
-
-        catalog_status = crear_catalogo(CatalogStatus, [
-            ("Borrador", "borrador"), ("Publicado", "publicado"), ("Archivado", "archivado"),
-        ])
-        tipo_bloque = crear_catalogo(TipoBloqueContenido, [
-            ("Texto con imagen", "texto-imagen"),
-            ("Texto con video", "texto-video"),
-            ("Texto con elemento dinámico", "texto-elemento-dinamico"),
-            ("Texto con presentación y paneles", "texto-presentacion-paneles"),
-            ("Texto con presentación", "texto-presentacion"),
-            ("Texto con paneles", "texto-paneles"),
-            ("Texto con tarjetas", "texto-tarjetas"),
-        ])
-        tipo_tema = crear_catalogo(TipeTema, [
-            ("Lectura", "lectura"), ("Video", "video"), ("Actividad", "actividad"),
-        ])
-        tipo_evaluacion = crear_catalogo(TipoEvaluacion, [
-            ("Módulo", "modulo"), ("Final", "final"),
-        ])
-        nivel_competencia = crear_catalogo(NivelCompetencia, [
-            ("Introduce", "introduce"), ("Refuerza", "refuerza"), ("Desarrolla", "desarrolla"),
-            ("Requerida", "requerida"), ("Deseable", "deseable"), ("Complementaria", "complementaria"),
-        ])
-        # orden ascendente según nivel de dominio para que el signal de competencias funcione bien
-        for i, nc in enumerate(nivel_competencia):
-            nc.orden = i
-            nc.save(update_fields=["orden"])
-
-        return {
-            "genero": generos,
-            "localidad": localidades,
-            "catalog_status": catalog_status,
-            "tipo_bloque": tipo_bloque,
-            "tipo_tema": tipo_tema,
-            "tipo_evaluacion": tipo_evaluacion,
-            "nivel_competencia": nivel_competencia,
-        }
+        call_command("seed_tipos_bloque", stdout=self.stdout)
+        # Solo los tipos para los que seed_cursos sabe generar contenido.
+        catalogos["tipo_bloque"] = list(TipoBloqueContenido.objects.filter(codigo__in=[
+            "texto-imagen", "texto-video", "texto-elemento-dinamico", "texto-presentacion-paneles",
+            "texto-presentacion", "texto-paneles", "texto-tarjetas",
+        ]))
+        catalogos["localidad"] = localidades
+        return catalogos
 
     # ------------------------------------------------------------------
     def seed_sistema(self):
         self.stdout.write("Empresa y dependencias...")
         empresa, _ = Empresa.objects.get_or_create(
-            razon_social="Farrera Academy S.A. de C.V.",
+            # Por slug (es el único): seed_inicial pudo haberla creado ya.
+            slug="farrera-academy",
             defaults={
-                "slug": "farrera-academy",
+                "razon_social": "Farrera Academy S.A. de C.V.",
                 "sitio_web": "https://farrera-academy.example.com",
                 "telefono": "5555555555",
                 "email_contacto": "contacto@farrera-academy.example.com",
@@ -215,15 +203,6 @@ class Command(BaseCommand):
                 )
                 puestos.append(puesto)
         return departamentos, puestos
-
-    # ------------------------------------------------------------------
-    def seed_roles(self):
-        self.stdout.write("Roles...")
-        roles = []
-        for nombre, nivel in [("Administrador", 100), ("Capacitador", 50), ("Colaborador", 10)]:
-            role, _ = Role.objects.get_or_create(nombre=nombre, defaults={"nivel_acceso": nivel})
-            roles.append(role)
-        return roles
 
     # ------------------------------------------------------------------
     def seed_usuarios(self, catalogos, dependencias, puestos, roles, cantidad=25):
@@ -447,30 +426,59 @@ class Command(BaseCommand):
                         )
 
     # ------------------------------------------------------------------
-    def seed_progreso(self, usuarios, cursos):
+    def seed_periodos(self, cursos):
+        self.stdout.write("Periodos...")
+        hoy = timezone.localdate()
+        return [
+            Periodo.objects.create(
+                curso=curso,
+                nombre=f"Periodo {hoy.year}",
+                fecha_inicio=hoy - timedelta(days=120),
+                fecha_fin=hoy + timedelta(days=60),
+            )
+            for curso in cursos
+        ]
+
+    # ------------------------------------------------------------------
+    def seed_progreso(self, usuarios, periodos):
         self.stdout.write("Inscripciones, progreso y resultados...")
         for usuario in usuarios:
-            for curso in random.sample(cursos, k=random.randint(1, min(3, len(cursos)))):
+            for periodo in random.sample(periodos, k=random.randint(1, min(3, len(periodos)))):
+                inscripcion = InscripcionService.crear(usuario, periodo)
+                if not isinstance(inscripcion, Inscripcion):
+                    raise CommandError(f"No se pudo inscribir a {usuario} en {periodo}.")
+
                 completado = random.random() < 0.6
-                inscripcion = Inscripcion.objects.create(
-                    colaborador=usuario,
-                    curso=curso,
-                    completado_at=timezone.now() - timedelta(days=random.randint(0, 60)) if completado else None,
-                )
+                self.seed_avance(inscripcion, completado)
+                if completado:
+                    # Por el servicio, para que también acredite las competencias.
+                    FinalizacionService.reevaluar(inscripcion)
 
-                temas = Tema.objects.filter(modulo__curso=curso)
-                for tema in temas:
-                    if random.random() < 0.7:
-                        ProgresoTema.objects.get_or_create(colaborador=usuario, tema=tema)
+                # Fechas pasadas por update(): inscrito_at es auto_now_add.
+                inscrito_at = timezone.now() - timedelta(days=random.randint(61, 90))
+                fechas = {"inscrito_at": inscrito_at}
+                if completado:
+                    fechas["completado_at"] = inscrito_at + timedelta(days=random.randint(1, 60))
+                Inscripcion.objects.filter(pk=inscripcion.pk).update(**fechas)
 
-                for evaluacion in curso.evaluaciones.all():
-                    if random.random() < 0.5:
-                        total = evaluacion.preguntas.count() or 1
-                        correctas = random.randint(0, total)
-                        ResultadoEvaluacion.objects.create(
-                            colaborador=usuario,
-                            evaluacion=evaluacion,
-                            correctas=correctas,
-                            total=total,
-                        )
-                del inscripcion
+    def seed_avance(self, inscripcion, completado):
+        """Completo: todos los temas y evaluaciones aprobadas (lo que exige
+        FinalizacionService). Incompleto: siempre queda al menos un tema pendiente."""
+        curso = inscripcion.curso
+        temas = list(Tema.objects.filter(modulo__curso=curso))
+        if not completado:
+            temas = random.sample(temas, k=random.randint(0, len(temas) - 1))
+        for tema in temas:
+            ProgresoTema.objects.create(inscripcion=inscripcion, tema=tema)
+
+        for evaluacion in Evaluacion.objects.filter(Q(curso=curso) | Q(modulo__curso=curso)):
+            total = evaluacion.preguntas.count()
+            if completado:
+                correctas = total
+            elif random.random() < 0.5:
+                correctas = random.randint(0, total)
+            else:
+                continue
+            ResultadoEvaluacion.objects.create(
+                inscripcion=inscripcion, evaluacion=evaluacion, correctas=correctas, total=total,
+            )
