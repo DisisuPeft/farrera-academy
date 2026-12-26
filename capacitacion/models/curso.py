@@ -163,6 +163,13 @@ class ContenidoBloque(BaseModel):
     imagen_descripcion = models.CharField(max_length=300, blank=True)
     imagen_fuente = models.CharField(max_length=200, blank=True)
     imagen_fecha = models.CharField(max_length=100, blank=True)
+    orientacion_imagen = models.CharField(max_length=10,
+        choices=[
+            ('horizontal', 'Horizontal'),
+            ('vertical', 'Vertical'),
+        ],
+        default='horizontal',
+    )
     embed_url = models.CharField(max_length=500, blank=True)
     # Bloque "Verdadero o falso" (reporte dic 2026, R16): explicación breve que
     # el colaborador ve DESPUÉS de responder (nunca antes: revelaría la

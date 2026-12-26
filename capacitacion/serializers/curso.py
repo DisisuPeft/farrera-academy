@@ -225,8 +225,10 @@ class ContenidoBloqueSerializer(PieDeImagenMixin, serializers.ModelSerializer):
         fields = (
             'id', 'tema', 'tipo', 'tipo_nombre', 'tipo_codigo', 'orden',
             'texto', 'variante', 'items', 'filas',
-            'video_url', 'video_archivo', 'video_stream_url', 'imagen_url', 'imagen_archivo',
-            *CAMPOS_PIE_DE_IMAGEN, 'embed_url', 'explicacion', 'respuesta_verdadero',
+            'video_url', 'video_archivo', 'video_stream_url',
+            'imagen_url', 'imagen_archivo',
+            *CAMPOS_PIE_DE_IMAGEN, 'orientacion_imagen',
+            'embed_url', 'explicacion', 'respuesta_verdadero',
             'bloque_items', 'archivos', 'opciones',
             'activo', 'creado_at', 'actualizado_at',
         )

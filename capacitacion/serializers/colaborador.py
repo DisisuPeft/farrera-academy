@@ -303,7 +303,8 @@ class ContenidoBloqueColaboradorSerializer(serializers.ModelSerializer):
         fields = (
             'id', 'tema', 'tipo_nombre', 'tipo_codigo', 'orden', 'texto', 'variante',
             'items', 'filas', 'video_url', 'video_stream_url',
-            'imagen_url', 'imagen_archivo', *CAMPOS_PIE_DE_IMAGEN, 'embed_url', 'bloque_items', 'archivos', 'opciones',
+            'imagen_url', 'imagen_archivo', 'orientacion_imagen',
+            *CAMPOS_PIE_DE_IMAGEN, 'embed_url', 'bloque_items', 'archivos', 'opciones',
         )
 
     def get_video_stream_url(self, obj):
